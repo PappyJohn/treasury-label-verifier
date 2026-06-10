@@ -1,4 +1,4 @@
-import { ChangeEvent, DragEvent, useMemo, useState } from "react";
+import { ChangeEvent, DragEvent, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,8 +7,11 @@ import {
   ClipboardCheck,
   FileImage,
   Loader2,
+  Monitor,
+  Moon,
   Play,
   ShieldCheck,
+  Sun,
   Upload,
   XCircle
 } from "lucide-react";
@@ -47,6 +50,8 @@ type OcrResult = {
   ocrMs: number;
 };
 
+type ViewMode = "auto" | "light" | "dark";
+
 const emptyTextLabel = (): LabelInput => ({
   id: crypto.randomUUID(),
   name: "Manual label text",
@@ -56,6 +61,16 @@ const emptyTextLabel = (): LabelInput => ({
 });
 
 const queuePageSize = 50;
+const viewModeStorageKey = "ttb-label-verifier-view-mode";
+
+function storedViewMode(): ViewMode {
+  try {
+    const savedMode = localStorage.getItem(viewModeStorageKey);
+    return savedMode === "light" || savedMode === "dark" ? savedMode : "auto";
+  } catch {
+    return "auto";
+  }
+}
 
 export function App() {
   const [fields, setFields] = useState<ApplicationFields>(sampleFields);
@@ -65,6 +80,7 @@ export function App() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [activeRecordId, setActiveRecordId] = useState(sampleApplicationRecords[0].id);
   const [recordNotice, setRecordNotice] = useState("Loaded sample application record.");
+  const [viewMode, setViewMode] = useState<ViewMode>(storedViewMode);
 
   const activeLabel = labels.find((label) => label.id === activeId) ?? labels[0];
   const activeRecord = sampleApplicationRecords.find((record) => record.id === activeRecordId);
@@ -76,6 +92,26 @@ export function App() {
   const queueStart = safeQueuePage * queuePageSize;
   const queueEnd = Math.min(labels.length, queueStart + queuePageSize);
   const visibleLabels = labels.slice(queueStart, queueEnd);
+
+  useEffect(() => {
+    const root = document.documentElement;
+
+    if (viewMode === "auto") {
+      root.removeAttribute("data-theme");
+      try {
+        localStorage.removeItem(viewModeStorageKey);
+      } catch {
+        // Browser storage can be unavailable in locked-down environments.
+      }
+    } else {
+      root.dataset.theme = viewMode;
+      try {
+        localStorage.setItem(viewModeStorageKey, viewMode);
+      } catch {
+        // Theme still applies for the current session.
+      }
+    }
+  }, [viewMode]);
 
   const updateField = <K extends keyof ApplicationFields>(key: K, value: ApplicationFields[K]) => {
     setFields((current) => ({ ...current, [key]: value }));
@@ -260,6 +296,7 @@ export function App() {
             <h1>Alcohol Label Verification</h1>
           </div>
           <div className="topbar-actions">
+            <ViewModeControl value={viewMode} onChange={setViewMode} />
             <button className="ghost-button" type="button" onClick={loadSample}>
               <ClipboardCheck size={18} />
               Load sample
@@ -284,7 +321,7 @@ export function App() {
         <div className="work-grid">
           <section className="panel application-panel">
             <div className="panel-heading">
-              <StepBadge value="1" />
+              <StepBadge value="Step 1" />
               <ShieldCheck size={18} />
               <h2>Application Fields</h2>
             </div>
@@ -367,7 +404,7 @@ export function App() {
 
           <section className="panel label-panel">
             <div className="panel-heading">
-              <StepBadge value="2" />
+              <StepBadge value="Step 2" />
               <FileImage size={18} />
               <h2>Label Evidence</h2>
             </div>
@@ -461,7 +498,7 @@ export function App() {
 
           <section className="panel results-panel">
             <div className="panel-heading">
-              <StepBadge value="3" />
+              <StepBadge value="Step 3" />
               <CheckCircle2 size={18} />
               <h2>Review Results</h2>
             </div>
@@ -494,6 +531,35 @@ function SummaryTile({ label, value, tone }: { label: string; value: string; ton
     <div className={`summary-tile ${tone ?? ""}`}>
       <span>{label}</span>
       <strong>{value}</strong>
+    </div>
+  );
+}
+
+function ViewModeControl({ value, onChange }: { value: ViewMode; onChange: (value: ViewMode) => void }) {
+  const options: Array<{ value: ViewMode; label: string; icon: typeof Monitor }> = [
+    { value: "auto", label: "Auto", icon: Monitor },
+    { value: "light", label: "Light", icon: Sun },
+    { value: "dark", label: "Dark", icon: Moon }
+  ];
+
+  return (
+    <div className="view-mode-control" role="group" aria-label="View mode">
+      <span>View</span>
+      {options.map((option) => {
+        const Icon = option.icon;
+        return (
+          <button
+            key={option.value}
+            aria-pressed={value === option.value}
+            className={value === option.value ? "active" : ""}
+            type="button"
+            onClick={() => onChange(option.value)}
+          >
+            <Icon size={16} />
+            {option.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

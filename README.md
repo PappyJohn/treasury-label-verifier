@@ -22,7 +22,7 @@ Deployment URL: https://treasury-label-verifier.vercel.app/
 - Checks for the standard government warning, fails a non-uppercase `GOVERNMENT WARNING:` header, and flags partial warning language for agent review.
 - Shows TTB context notes for beverage-specific review issues that should remain manual, such as warning statement type size and same-field-of-vision review.
 - Produces pass, review, and fail results with confidence estimates and reviewer-facing explanations.
-- Uses larger click targets, visible focus states, automatic dark mode, and high-contrast/forced-colors support for accessibility.
+- Uses larger click targets, visible focus states, an obvious Auto/Light/Dark view control, and high-contrast/forced-colors support for accessibility.
 
 ## Setup
 
@@ -63,7 +63,7 @@ This keeps the core behavior predictable and explainable for compliance agents. 
 
 ## Accessibility Approach
 
-The interface is designed for agents with a wide range of technical comfort levels. Primary actions use plain labels, the three work areas are numbered, form controls and queue rows use larger click targets, and keyboard focus states are visible. The app follows the user's operating system or browser preference for dark mode through `prefers-color-scheme` and supports high-contrast/forced-colors environments through CSS media queries.
+The interface is designed for agents with a wide range of technical comfort levels. Primary actions use plain labels, the three work areas are marked as Step 1, Step 2, and Step 3, form controls and queue rows use larger click targets, and keyboard focus states are visible. The view control lets a reviewer choose Auto, Light, or Dark mode. Auto follows the user's operating system or browser preference through `prefers-color-scheme`; Light and Dark provide simple manual overrides. The app also supports high-contrast/forced-colors environments through CSS media queries.
 
 Browsers do not reliably expose a colorblindness preference to web apps, so the prototype avoids relying on color alone. Statuses are shown with text, icons, counts, and stronger borders in addition to pass/review/fail colors.
 
