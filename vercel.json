@@ -12,6 +12,14 @@
           "value": "nosniff"
         },
         {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "https://treasury-label-verifier.vercel.app"
+        },
+        {
           "key": "Referrer-Policy",
           "value": "no-referrer"
         },
