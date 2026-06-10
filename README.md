@@ -23,6 +23,7 @@ Deployment URL: https://treasury-label-verifier.vercel.app/
 - Shows TTB context notes for beverage-specific review issues that should remain manual, such as warning statement type size and same-field-of-vision review.
 - Produces pass, review, and fail results with confidence estimates and reviewer-facing explanations.
 - Uses larger click targets, visible focus states, an obvious Auto/Light/Dark view control, and high-contrast/forced-colors support for accessibility.
+- Uses a visual palette based on current TTB.gov colors, including federal blue, TTB navy, cyan accents, neutral grays, and USWDS-style status colors.
 
 ## Setup
 
@@ -64,6 +65,8 @@ This keeps the core behavior predictable and explainable for compliance agents. 
 ## Accessibility Approach
 
 The interface is designed for agents with a wide range of technical comfort levels. Primary actions use plain labels, the three work areas are marked as Step 1, Step 2, and Step 3, form controls and queue rows use larger click targets, and keyboard focus states are visible. The view control lets a reviewer choose Auto, Light, or Dark mode. Auto follows the user's operating system or browser preference through `prefers-color-scheme`; Light and Dark provide simple manual overrides. The app also supports high-contrast/forced-colors environments through CSS media queries.
+
+The light palette follows current TTB.gov public-site colors such as federal blue, TTB navy, neutral grays, and USWDS-style pass/warning/error colors. The dark palette is derived from the same TTB navy, blue, and cyan color family so the interface remains visually related to TTB while staying readable in dark mode.
 
 Browsers do not reliably expose a colorblindness preference to web apps, so the prototype avoids relying on color alone. Statuses are shown with text, icons, counts, and stronger borders in addition to pass/review/fail colors.
 
