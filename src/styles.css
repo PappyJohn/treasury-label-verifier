@@ -29,10 +29,12 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  font-size: 16px;
 }
 
 button,
 input,
+select,
 textarea {
   font: inherit;
 }
@@ -85,7 +87,7 @@ h1 {
 }
 
 h2 {
-  font-size: 0.98rem;
+  font-size: 1.05rem;
 }
 
 .topbar-actions,
@@ -108,7 +110,7 @@ h2 {
 .ghost-button,
 .file-button,
 .icon-button {
-  min-height: 40px;
+  min-height: 46px;
   border: 1px solid transparent;
   border-radius: 7px;
   display: inline-flex;
@@ -116,6 +118,7 @@ h2 {
   justify-content: center;
   gap: 8px;
   padding: 0 14px;
+  font-size: 0.95rem;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -148,13 +151,13 @@ h2 {
 }
 
 .compact {
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 0 12px;
 }
 
 .icon-button {
-  width: 34px;
-  min-height: 34px;
+  width: 42px;
+  min-height: 42px;
   padding: 0;
   background: var(--surface);
   border-color: var(--line);
@@ -169,8 +172,8 @@ h2 {
 }
 
 .summary-tile {
-  min-height: 70px;
-  padding: 12px 14px;
+  min-height: 76px;
+  padding: 14px 15px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
@@ -231,6 +234,19 @@ h2 {
   color: #1c362f;
 }
 
+.step-badge {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 900;
+}
+
 .field-block {
   display: grid;
   gap: 6px;
@@ -252,7 +268,8 @@ h2 {
   border-radius: 7px;
   background: #fbfcfb;
   color: #15211d;
-  padding: 10px 11px;
+  min-height: 44px;
+  padding: 11px 12px;
   outline: none;
 }
 
@@ -321,7 +338,8 @@ h2 {
   border-radius: 7px;
   background: #fbfcfb;
   color: #15211d;
-  padding: 10px 11px;
+  min-height: 44px;
+  padding: 11px 12px;
 }
 
 .lookup-box p,
@@ -417,7 +435,7 @@ h2 {
 }
 
 .drop-zone {
-  min-height: 128px;
+  min-height: 144px;
   border: 1px dashed #99aca5;
   border-radius: 8px;
   display: grid;
@@ -462,7 +480,7 @@ h2 {
 
 .label-row {
   width: 100%;
-  min-height: 42px;
+  min-height: 48px;
   border: 1px solid var(--line);
   border-radius: 7px;
   display: grid;
@@ -641,7 +659,7 @@ h2 {
 }
 
 .overall-status {
-  min-height: 46px;
+  min-height: 52px;
   justify-content: center;
   gap: 8px;
   border-radius: 8px;
@@ -670,7 +688,7 @@ h2 {
 }
 
 .result-counts span {
-  min-height: 34px;
+  min-height: 40px;
   border: 1px solid var(--line);
   border-radius: 7px;
   display: grid;
@@ -762,9 +780,229 @@ h2 {
   animation: spin 900ms linear infinite;
 }
 
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.file-button:focus-within {
+  outline: 3px solid rgb(20 95 106 / 35%);
+  outline-offset: 2px;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101614;
+    --surface: #17211e;
+    --surface-muted: #1d2925;
+    --line: #34463f;
+    --line-strong: #4b6259;
+    --text: #edf5f2;
+    --muted: #aec1ba;
+    --accent: #7fcbd4;
+    --accent-dark: #a1dce2;
+    --pass: #8bd8ad;
+    --pass-bg: #143526;
+    --review: #f3c56a;
+    --review-bg: #3b2c12;
+    --fail: #f29b96;
+    --fail-bg: #3b1f20;
+    color: var(--text);
+    background: var(--bg);
+    color-scheme: dark;
+  }
+
+  h1,
+  .empty-state strong {
+    color: var(--text);
+  }
+
+  .panel,
+  .summary-tile,
+  .ghost-button,
+  .secondary-button,
+  .file-button,
+  .icon-button,
+  .field-block input,
+  .field-block select,
+  .field-block textarea,
+  .lookup-box select,
+  .label-textarea,
+  .label-row {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .lookup-box,
+  .metadata-box,
+  .registry-box,
+  .guidance-box,
+  .drop-zone,
+  .empty-state,
+  .result-counts span {
+    border-color: var(--line);
+    background: var(--surface-muted);
+    color: var(--text);
+  }
+
+  .primary-button,
+  .step-badge {
+    background: var(--accent);
+    color: #082023;
+  }
+
+  .primary-button:hover {
+    background: var(--accent-dark);
+  }
+
+  .label-row.active {
+    border-color: var(--accent);
+    background: #203a36;
+  }
+
+  .summary-tile.pass,
+  .overall-status.pass,
+  .result-row.pass,
+  .status-pill.pass {
+    border-color: #578b70;
+    background: var(--pass-bg);
+    color: var(--pass);
+  }
+
+  .summary-tile.review,
+  .overall-status.review,
+  .result-row.review,
+  .status-pill.review,
+  .status-pill.ready {
+    border-color: #9b7633;
+    background: var(--review-bg);
+    color: var(--review);
+  }
+
+  .summary-tile.fail,
+  .overall-status.fail,
+  .result-row.fail,
+  .status-pill.fail,
+  .status-pill.error {
+    border-color: #975453;
+    background: var(--fail-bg);
+    color: var(--fail);
+  }
+
+  .status-pill,
+  .status-pill.ocr {
+    border-color: var(--line);
+    background: var(--surface-muted);
+    color: var(--text);
+  }
+
+  .eyebrow,
+  .summary-tile span,
+  .field-block span,
+  .lookup-box span,
+  .lookup-box p,
+  .lookup-box small,
+  .checkbox-row,
+  .metadata-box dt,
+  .metadata-box dd,
+  .metadata-box p,
+  .registry-box p,
+  .registry-box small,
+  .guidance-box span,
+  .guidance-box p,
+  .result-counts span,
+  .result-title span,
+  .result-row dl,
+  .result-row dt,
+  .result-row p,
+  .queue-pager,
+  .metric-line,
+  .empty-state,
+  .empty-state span {
+    color: var(--muted);
+  }
+
+  .registry-box span,
+  .lookup-box strong {
+    color: var(--accent);
+  }
+
+  .metadata-box > strong,
+  .registry-box > strong,
+  .guidance-box > strong,
+  .panel-heading {
+    color: var(--text);
+  }
+
+  .label-preview {
+    border-color: var(--line);
+    background: var(--surface-muted);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --line: #667a72;
+    --line-strong: #1b3029;
+  }
+
+  .panel,
+  .summary-tile,
+  .lookup-box,
+  .metadata-box,
+  .registry-box,
+  .guidance-box,
+  .drop-zone,
+  .label-row,
+  .result-row,
+  .status-pill {
+    border-width: 2px;
+  }
+
+  .result-row.pass,
+  .result-row.review,
+  .result-row.fail {
+    border-left-width: 8px;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  .file-button:focus-within {
+    outline-width: 4px;
+  }
+}
+
+@media (forced-colors: active) {
+  .primary-button,
+  .secondary-button,
+  .ghost-button,
+  .file-button,
+  .icon-button,
+  .panel,
+  .summary-tile,
+  .label-row,
+  .result-row,
+  .status-pill {
+    box-shadow: none;
+    forced-color-adjust: auto;
+  }
+
+  .step-badge {
+    border: 1px solid CanvasText;
+  }
+
+  .result-row.pass,
+  .result-row.review,
+  .result-row.fail {
+    border-left-width: 8px;
   }
 }
 

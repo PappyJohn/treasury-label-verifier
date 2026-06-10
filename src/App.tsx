@@ -262,14 +262,14 @@ export function App() {
           <div className="topbar-actions">
             <button className="ghost-button" type="button" onClick={loadSample}>
               <ClipboardCheck size={18} />
-              Sample
+              Load sample
             </button>
             <button className="ghost-button" type="button" onClick={reset}>
-              Reset
+              Clear
             </button>
             <button className="primary-button" type="button" onClick={runVerification} disabled={isVerifying}>
               {isVerifying ? <Loader2 className="spin" size={18} /> : <Play size={18} />}
-              {isVerifying ? "Verifying" : "Verify"}
+              {isVerifying ? "Verifying" : "Verify labels"}
             </button>
           </div>
         </header>
@@ -284,6 +284,7 @@ export function App() {
         <div className="work-grid">
           <section className="panel application-panel">
             <div className="panel-heading">
+              <StepBadge value="1" />
               <ShieldCheck size={18} />
               <h2>Application Fields</h2>
             </div>
@@ -366,6 +367,7 @@ export function App() {
 
           <section className="panel label-panel">
             <div className="panel-heading">
+              <StepBadge value="2" />
               <FileImage size={18} />
               <h2>Label Evidence</h2>
             </div>
@@ -459,6 +461,7 @@ export function App() {
 
           <section className="panel results-panel">
             <div className="panel-heading">
+              <StepBadge value="3" />
               <CheckCircle2 size={18} />
               <h2>Review Results</h2>
             </div>
@@ -493,6 +496,10 @@ function SummaryTile({ label, value, tone }: { label: string; value: string; ton
       <strong>{value}</strong>
     </div>
   );
+}
+
+function StepBadge({ value }: { value: string }) {
+  return <span className="step-badge">{value}</span>;
 }
 
 function FieldInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
