@@ -1,0 +1,662 @@
+import { ChangeEvent, DragEvent, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  FileImage,
+  Loader2,
+  Play,
+  ShieldCheck,
+  Upload,
+  XCircle
+} from "lucide-react";
+import { createWorker } from "tesseract.js";
+import {
+  ApplicationRecord,
+  ApplicationFields,
+  BeverageType,
+  CheckResult,
+  CheckStatus,
+  getTtbGuidance,
+  GuidanceNote,
+  sampleFields,
+  standardGovernmentWarning,
+  PublicColaReference,
+  VerificationSummary,
+  verifyLabel
+} from "./verification";
+import { matchRecordFromFiles, sampleApplicationRecords } from "./applicationData";
+
+type LabelInput = {
+  id: string;
+  name: string;
+  source: "image" | "text";
+  text: string;
+  file?: File;
+  previewUrl?: string;
+  status: "ready" | "ocr" | "verified" | "error";
+  ocrMs?: number;
+  error?: string;
+  summary?: VerificationSummary;
+};
+
+type OcrResult = {
+  text: string;
+  ocrMs: number;
+};
+
+const emptyTextLabel = (): LabelInput => ({
+  id: crypto.randomUUID(),
+  name: "Manual label text",
+  source: "text",
+  text: "",
+  status: "ready"
+});
+
+const queuePageSize = 50;
+
+export function App() {
+  const [fields, setFields] = useState<ApplicationFields>(sampleFields);
+  const [labels, setLabels] = useState<LabelInput[]>([emptyTextLabel()]);
+  const [activeId, setActiveId] = useState<string>(labels[0].id);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [activeRecordId, setActiveRecordId] = useState(sampleApplicationRecords[0].id);
+  const [recordNotice, setRecordNotice] = useState("Loaded sample application record.");
+
+  const activeLabel = labels.find((label) => label.id === activeId) ?? labels[0];
+  const activeRecord = sampleApplicationRecords.find((record) => record.id === activeRecordId);
+  const aggregate = useMemo(() => aggregateResults(labels), [labels]);
+  const ttbGuidance = useMemo(() => getTtbGuidance(fields), [fields]);
+  const queuePageCount = Math.max(1, Math.ceil(labels.length / queuePageSize));
+  const [queuePage, setQueuePage] = useState(0);
+  const safeQueuePage = Math.min(queuePage, queuePageCount - 1);
+  const queueStart = safeQueuePage * queuePageSize;
+  const queueEnd = Math.min(labels.length, queueStart + queuePageSize);
+  const visibleLabels = labels.slice(queueStart, queueEnd);
+
+  const updateField = <K extends keyof ApplicationFields>(key: K, value: ApplicationFields[K]) => {
+    setFields((current) => ({ ...current, [key]: value }));
+    setActiveRecordId("manual");
+    setRecordNotice("Manual field edits are being used for this review.");
+  };
+
+  const updateActiveText = (value: string) => {
+    updateLabel(activeLabel.id, { text: value, status: "ready", summary: undefined, error: undefined });
+  };
+
+  const updateLabel = (id: string, patch: Partial<LabelInput>) => {
+    setLabels((current) => current.map((label) => (label.id === id ? { ...label, ...patch } : label)));
+  };
+
+  const addFiles = (files: FileList | File[]) => {
+    const imageFiles = Array.from(files).filter((file) => file.type.startsWith("image/"));
+    if (!imageFiles.length) return;
+
+    const nextLabels: LabelInput[] = imageFiles.map((file) => ({
+      id: crypto.randomUUID(),
+      name: file.name,
+      source: "image",
+      text: "",
+      previewUrl: URL.createObjectURL(file),
+      status: "ready",
+      file
+    }));
+
+    const filtered = labels.length === 1 && labels[0].source === "text" && !labels[0].text ? [] : labels;
+    setLabels([...filtered, ...nextLabels]);
+    setQueuePage(Math.floor(filtered.length / queuePageSize));
+    setActiveId(nextLabels[0].id);
+
+    const matchedRecord = matchRecordFromFiles(imageFiles, sampleApplicationRecords);
+    if (matchedRecord) {
+      loadApplicationRecord(matchedRecord, `Matched uploaded label filename to ${matchedRecord.id}.`);
+    }
+  };
+
+  const loadApplicationRecord = (record: ApplicationRecord, notice = `Loaded ${record.id} from the prototype application lookup.`) => {
+    setFields(record.fields);
+    setActiveRecordId(record.id);
+    setRecordNotice(notice);
+  };
+
+  const recognizeLabel = async (label: LabelInput): Promise<OcrResult> => {
+    const file = label.file;
+    if (!file) throw new Error("No image file is available for OCR.");
+
+    const started = performance.now();
+    const baseUrl = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+    const assetUrl = (path: string) => `${baseUrl}${path.replace(/^\//, "")}`;
+    const worker = await createWorker("eng", 1, {
+      workerPath: assetUrl("tesseract/worker.min.js"),
+      corePath: assetUrl("tesseract/core"),
+      langPath: assetUrl("tesseract/lang"),
+      gzip: true,
+      cacheMethod: "write",
+      logger: () => undefined
+    });
+
+    try {
+      const image = await resizeImage(file);
+      const result = await worker.recognize(image);
+      return {
+        text: result.data.text,
+        ocrMs: Math.round(performance.now() - started)
+      };
+    } finally {
+      await worker.terminate();
+    }
+  };
+
+  const runOcrForLabel = async (label: LabelInput) => {
+    const file = label.file;
+    if (!file) return;
+
+    updateLabel(label.id, { status: "ocr", error: undefined });
+
+    try {
+      const result = await recognizeLabel(label);
+
+      updateLabel(label.id, {
+        text: result.text,
+        ocrMs: result.ocrMs,
+        status: "ready"
+      });
+    } catch (error) {
+      updateLabel(label.id, {
+        status: "error",
+        error: error instanceof Error ? error.message : "OCR failed"
+      });
+    }
+  };
+
+  const runVerification = async () => {
+    setIsVerifying(true);
+    const updates = new Map<string, Partial<LabelInput>>();
+
+    try {
+      for (const label of labels) {
+        let text = label.text;
+
+        if (label.source === "image" && !text.trim()) {
+          updateLabel(label.id, { status: "ocr", error: undefined, summary: undefined });
+          try {
+            const result = await recognizeLabel(label);
+            text = result.text;
+            updates.set(label.id, {
+              text,
+              ocrMs: result.ocrMs
+            });
+          } catch (error) {
+            updates.set(label.id, {
+              status: "error",
+              error: error instanceof Error ? error.message : "OCR failed",
+              summary: undefined
+            });
+            continue;
+          }
+        }
+
+        if (!text.trim()) {
+          updates.set(label.id, {
+            ...(updates.get(label.id) ?? {}),
+            status: "error",
+            error: "No label text available for verification.",
+            summary: undefined
+          });
+        } else {
+          updates.set(label.id, {
+            ...(updates.get(label.id) ?? {}),
+            status: "verified",
+            summary: verifyLabel(text, fields),
+            error: undefined
+          });
+        }
+      }
+
+      setLabels((current) =>
+        current.map((label) => ({
+          ...label,
+          ...(updates.get(label.id) ?? {})
+        }))
+      );
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const loadSample = () => {
+    const record = activeRecord ?? sampleApplicationRecords[0];
+    const sample: LabelInput = {
+      id: crypto.randomUUID(),
+      name: `${record.id} sample label`,
+      source: "text",
+      text: record.sampleLabelText,
+      status: "ready"
+    };
+    loadApplicationRecord(record, `Loaded ${record.id} sample label from the prototype application lookup.`);
+    setLabels([sample]);
+    setActiveId(sample.id);
+    setQueuePage(0);
+  };
+
+  const reset = () => {
+    const fresh = emptyTextLabel();
+    setLabels([fresh]);
+    setActiveId(fresh.id);
+    setQueuePage(0);
+    setActiveRecordId("manual");
+    setRecordNotice("Manual field entry is ready.");
+  };
+
+  return (
+    <main className="app-shell">
+      <section className="workspace">
+        <header className="topbar">
+          <div>
+            <p className="eyebrow">TTB prototype</p>
+            <h1>Alcohol Label Verification</h1>
+          </div>
+          <div className="topbar-actions">
+            <button className="ghost-button" type="button" onClick={loadSample}>
+              <ClipboardCheck size={18} />
+              Sample
+            </button>
+            <button className="ghost-button" type="button" onClick={reset}>
+              Reset
+            </button>
+            <button className="primary-button" type="button" onClick={runVerification} disabled={isVerifying}>
+              {isVerifying ? <Loader2 className="spin" size={18} /> : <Play size={18} />}
+              {isVerifying ? "Verifying" : "Verify"}
+            </button>
+          </div>
+        </header>
+
+        <section className="summary-strip" aria-label="Verification summary">
+          <SummaryTile label="Labels" value={labels.length.toString()} />
+          <SummaryTile label="Checks passed" value={aggregate.pass.toString()} tone="pass" />
+          <SummaryTile label="Needs review" value={aggregate.review.toString()} tone="review" />
+          <SummaryTile label="Failed checks" value={aggregate.fail.toString()} tone="fail" />
+        </section>
+
+        <div className="work-grid">
+          <section className="panel application-panel">
+            <div className="panel-heading">
+              <ShieldCheck size={18} />
+              <h2>Application Fields</h2>
+            </div>
+            <section className="lookup-box" aria-label="Application record source">
+              <div>
+                <span>Application source</span>
+                <strong>{activeRecord ? activeRecord.id : "Manual entry"}</strong>
+              </div>
+              <select
+                value={activeRecordId}
+                onChange={(event) => {
+                  const record = sampleApplicationRecords.find((item) => item.id === event.target.value);
+                  if (record) loadApplicationRecord(record);
+                  else {
+                    setActiveRecordId("manual");
+                    setRecordNotice("Manual field entry is being used for this review.");
+                  }
+                }}
+              >
+                <option value="manual">Manual entry</option>
+                {sampleApplicationRecords.map((record) => (
+                  <option key={record.id} value={record.id}>
+                    {record.id} - {record.applicant}
+                  </option>
+                ))}
+              </select>
+              {activeRecord && (
+                <p>
+                  {activeRecord.applicant} - Received {activeRecord.receivedDate}
+                </p>
+              )}
+              {activeRecord && <small>{activeRecord.sourceSystem} - {activeRecord.queueStatus}</small>}
+              <small>{recordNotice}</small>
+            </section>
+            {activeRecord && <ApplicationMetadata record={activeRecord} />}
+            <label className="field-block">
+              <span>Beverage type</span>
+              <select
+                value={fields.beverageType}
+                onChange={(event) => updateField("beverageType", event.target.value as BeverageType)}
+              >
+                <option value="distilledSpirits">Distilled spirits</option>
+                <option value="wine">Wine</option>
+                <option value="maltBeverage">Malt beverage</option>
+              </select>
+            </label>
+            <label className="checkbox-row">
+              <input
+                checked={fields.imported}
+                type="checkbox"
+                onChange={(event) => updateField("imported", event.target.checked)}
+              />
+              Imported product
+            </label>
+            <FieldInput label="Brand name" value={fields.brandName} onChange={(value) => updateField("brandName", value)} />
+            <FieldInput label="Fanciful name" value={fields.fancifulName ?? ""} onChange={(value) => updateField("fancifulName", value)} />
+            <FieldInput label="Class/type" value={fields.classType} onChange={(value) => updateField("classType", value)} />
+            {fields.beverageType === "wine" && (
+              <>
+                <FieldInput label="Grape varietal(s)" value={fields.grapeVarietals ?? ""} onChange={(value) => updateField("grapeVarietals", value)} />
+                <FieldInput label="Wine appellation" value={fields.wineAppellation ?? ""} onChange={(value) => updateField("wineAppellation", value)} />
+              </>
+            )}
+            <FieldInput label="Alcohol content" value={fields.alcoholContent} onChange={(value) => updateField("alcoholContent", value)} />
+            <FieldInput label="Net contents" value={fields.netContents} onChange={(value) => updateField("netContents", value)} />
+            <FieldInput label="Bottler/producer" value={fields.bottlerName} onChange={(value) => updateField("bottlerName", value)} />
+            <FieldInput label="Country of origin" value={fields.countryOfOrigin} onChange={(value) => updateField("countryOfOrigin", value)} />
+            <label className="field-block">
+              <span>Government warning</span>
+              <textarea
+                value={fields.warningText}
+                onChange={(event) => updateField("warningText", event.target.value)}
+                rows={6}
+              />
+            </label>
+            <button className="secondary-button" type="button" onClick={() => updateField("warningText", standardGovernmentWarning)}>
+              Restore standard warning
+            </button>
+          </section>
+
+          <section className="panel label-panel">
+            <div className="panel-heading">
+              <FileImage size={18} />
+              <h2>Label Evidence</h2>
+            </div>
+            <div
+              className={`drop-zone ${isDragging ? "is-dragging" : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(event: DragEvent<HTMLDivElement>) => {
+                event.preventDefault();
+                setIsDragging(false);
+                addFiles(event.dataTransfer.files);
+              }}
+            >
+              <Upload size={22} />
+              <span>Drop label images</span>
+              <label className="file-button">
+                Choose files
+                <input multiple accept="image/*" type="file" onChange={(event: ChangeEvent<HTMLInputElement>) => event.target.files && addFiles(event.target.files)} />
+              </label>
+            </div>
+
+            <div className="label-list">
+              {visibleLabels.map((label) => (
+                <button
+                  key={label.id}
+                  className={`label-row ${label.id === activeLabel.id ? "active" : ""}`}
+                  type="button"
+                  onClick={() => setActiveId(label.id)}
+                >
+                  <StatusIcon status={label.summary?.status ?? (label.status === "error" ? "fail" : "review")} working={label.status === "ocr"} />
+                  <span>{label.name}</span>
+                  <small className={`status-pill ${label.summary?.status ?? label.status}`}>{labelStatus(label)}</small>
+                </button>
+              ))}
+            </div>
+            {labels.length > queuePageSize && (
+              <div className="queue-pager" aria-label="Label queue pagination">
+                <span>
+                  Showing {queueStart + 1}-{queueEnd} of {labels.length}
+                </span>
+                <div>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label="Previous labels"
+                    disabled={safeQueuePage === 0}
+                    onClick={() => setQueuePage((current) => Math.max(0, current - 1))}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label="Next labels"
+                    disabled={safeQueuePage >= queuePageCount - 1}
+                    onClick={() => setQueuePage((current) => Math.min(queuePageCount - 1, current + 1))}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeLabel && (
+              <div className="label-detail">
+                {activeLabel.previewUrl && <img className="label-preview" alt="" src={activeLabel.previewUrl} />}
+                <div className="detail-toolbar">
+                  <strong>{activeLabel.name}</strong>
+                  {activeLabel.source === "image" && (
+                    <button className="secondary-button compact" type="button" onClick={() => runOcrForLabel(activeLabel)}>
+                      {activeLabel.status === "ocr" ? <Loader2 className="spin" size={16} /> : <FileImage size={16} />}
+                      OCR
+                    </button>
+                  )}
+                </div>
+                {activeLabel.ocrMs && <p className="metric-line">OCR time: {(activeLabel.ocrMs / 1000).toFixed(1)}s</p>}
+                {activeLabel.error && <p className="error-line">{activeLabel.error}</p>}
+                <textarea
+                  className="label-textarea"
+                  value={activeLabel.text}
+                  onChange={(event) => updateActiveText(event.target.value)}
+                  rows={12}
+                  placeholder="Paste OCR text or label copy here."
+                />
+              </div>
+            )}
+          </section>
+
+          <section className="panel results-panel">
+            <div className="panel-heading">
+              <CheckCircle2 size={18} />
+              <h2>Review Results</h2>
+            </div>
+            {activeLabel?.summary ? (
+              <>
+                <Results summary={activeLabel.summary} />
+                <PublicRegistryReferences references={activeRecord?.publicRegistryReferences ?? []} />
+                <Guidance notes={ttbGuidance} />
+              </>
+            ) : (
+              <>
+                <PublicRegistryReferences references={activeRecord?.publicRegistryReferences ?? []} />
+                <Guidance notes={ttbGuidance} />
+                <div className="empty-state">
+                  <AlertTriangle size={22} />
+                  <strong>Awaiting verification</strong>
+                  <span>No results for the selected label.</span>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function SummaryTile({ label, value, tone }: { label: string; value: string; tone?: CheckStatus }) {
+  return (
+    <div className={`summary-tile ${tone ?? ""}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function FieldInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="field-block">
+      <span>{label}</span>
+      <input value={value} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  );
+}
+
+function ApplicationMetadata({ record }: { record: ApplicationRecord }) {
+  return (
+    <section className="metadata-box" aria-label="TTB form metadata">
+      <strong>TTB F 5100.31 fields</strong>
+      <dl>
+        <dt>Serial</dt>
+        <dd>{record.form.serialNumber}</dd>
+        <dt>Source</dt>
+        <dd>{record.form.sourceOfProduct}</dd>
+        <dt>Product</dt>
+        <dd>{record.form.productType}</dd>
+        <dt>Permit</dt>
+        <dd>{record.form.permitNumber}</dd>
+        <dt>Formula</dt>
+        <dd>{record.form.formulaId}</dd>
+        <dt>Application</dt>
+        <dd>{record.form.applicationType}</dd>
+      </dl>
+      {record.form.containerInformation && <p>{record.form.containerInformation}</p>}
+    </section>
+  );
+}
+
+function Guidance({ notes }: { notes: GuidanceNote[] }) {
+  return (
+    <section className="guidance-box" aria-label="TTB guidance notes">
+      <strong>TTB context</strong>
+      {notes.map((note) => (
+        <div key={note.title}>
+          <span>{note.title}</span>
+          <p>{note.body}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function PublicRegistryReferences({ references }: { references: PublicColaReference[] }) {
+  return (
+    <section className="registry-box" aria-label="Public COLA registry references">
+      <strong>Prior public COLA references</strong>
+      {references.length ? (
+        references.map((reference) => (
+          <article key={reference.ttbId}>
+            <div>
+              <span>{reference.ttbId}</span>
+              <small>{Math.round(reference.confidence * 100)}% match</small>
+            </div>
+            <p>
+              {reference.brandName} - {reference.holder} - {reference.status} {reference.approvedDate}
+            </p>
+            <p>{reference.note}</p>
+          </article>
+        ))
+      ) : (
+        <p>No prior public registry-style references linked to this application record.</p>
+      )}
+    </section>
+  );
+}
+
+function Results({ summary }: { summary: VerificationSummary }) {
+  return (
+    <div className="results-stack">
+      <div className={`overall-status ${summary.status}`}>
+        <StatusIcon status={summary.status} />
+        <span>{statusText(summary.status)}</span>
+      </div>
+      <div className="result-counts">
+        <span>{summary.passCount} passed</span>
+        <span>{summary.reviewCount} review</span>
+        <span>{summary.failCount} failed</span>
+      </div>
+      {summary.results.map((result) => (
+        <ResultRow key={result.key} result={result} />
+      ))}
+    </div>
+  );
+}
+
+function ResultRow({ result }: { result: CheckResult }) {
+  return (
+    <article className={`result-row ${result.status}`}>
+      <div className="result-title">
+        <StatusIcon status={result.status} />
+        <strong>{result.label}</strong>
+        <span>{Math.round(result.confidence * 100)}%</span>
+      </div>
+      <dl>
+        <dt>Expected</dt>
+        <dd>{result.expected}</dd>
+        <dt>Found</dt>
+        <dd>{result.found}</dd>
+      </dl>
+      <p>{result.details}</p>
+    </article>
+  );
+}
+
+function StatusIcon({ status, working = false }: { status: CheckStatus; working?: boolean }) {
+  if (working) return <Loader2 className="spin" size={18} />;
+  if (status === "pass") return <CheckCircle2 size={18} />;
+  if (status === "review") return <AlertTriangle size={18} />;
+  return <XCircle size={18} />;
+}
+
+function statusText(status: CheckStatus) {
+  if (status === "pass") return "Ready to approve";
+  if (status === "review") return "Needs agent review";
+  return "Issues found";
+}
+
+function labelStatus(label: LabelInput) {
+  if (label.status === "ocr") return "OCR";
+  if (label.status === "error") return "Error";
+  if (label.summary) return statusText(label.summary.status);
+  return label.source === "image" ? "Queued" : "Ready";
+}
+
+function aggregateResults(labels: LabelInput[]) {
+  return labels.reduce(
+    (totals, label) => {
+      if (!label.summary) return totals;
+      totals.pass += label.summary.passCount;
+      totals.review += label.summary.reviewCount;
+      totals.fail += label.summary.failCount;
+      return totals;
+    },
+    { pass: 0, review: 0, fail: 0 }
+  );
+}
+
+async function resizeImage(file: File): Promise<Blob> {
+  const imageUrl = URL.createObjectURL(file);
+  const image = new Image();
+  image.src = imageUrl;
+  await image.decode();
+
+  const maxSide = 1800;
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+
+  const context = canvas.getContext("2d");
+  if (!context) return file;
+
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  URL.revokeObjectURL(imageUrl);
+
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob ?? file), "image/jpeg", 0.92);
+  });
+}
