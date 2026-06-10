@@ -12,6 +12,8 @@ Deployment URL: https://treasury-label-verifier.vercel.app/
 - Runs client-side OCR on image uploads using bundled Tesseract.js assets served from this app.
 - Supports large batch image upload with a paginated review queue designed to stay usable for hundreds or thousands of labels.
 - Simulates secure internal application lookup with sample records, so expected fields can be loaded without manual data entry.
+- Supports batch application review by assigning each queued label to its own application record; filenames can auto-match known application hints, and reviewers can change the selected label's application manually.
+- Includes single-label and batch-label sample loaders to demonstrate one application review or multiple application reviews in one queue.
 - Models additional TTB F 5100.31-style fields such as serial number, source of product, permit number, product type, formula reference, and application type.
 - Shows prior public COLA registry-style references separately from the pending application record.
 - Lets the reviewer select distilled spirits, wine, or malt beverage context.
@@ -57,7 +59,7 @@ The prototype keeps all processing in the browser. Uploaded images are resized l
 - Beverage-type guidance for distilled spirits, wine, and malt beverages.
 - Batch-level aggregation for a compliance review queue.
 - Queue pagination that renders 50 label rows at a time, so very large importer batches do not turn into an unusable scroll wall.
-- A prototype application-record selector that stands in for a future authenticated internal service. In production, this would retrieve COLA/application data by application ID, submission package, barcode, filename convention, or secure queue metadata.
+- A prototype application-record selector that stands in for a future authenticated internal service. Each queued label can carry a different application assignment. In production, this would retrieve COLA/application data by application ID, submission package, barcode, filename convention, or secure queue metadata.
 - A clear data boundary: pending application records drive verification; public registry-style references are shown only as historical context and do not replace the internal record.
 
 This keeps the core behavior predictable and explainable for compliance agents. The app intentionally prefers flagging uncertain matches for review instead of silently approving ambiguous OCR results.
@@ -131,7 +133,7 @@ Even with those additions, final approval should remain human-in-the-loop becaus
 - The Public COLA Registry is treated as a prior-approval reference source, not as the source of pending-review data.
 - No application data is stored by the app.
 - OCR runs locally in the browser against user-provided images and does not call a remote OCR or ML endpoint.
-- The same expected application fields are used for all labels in a batch.
+- Each queued label can be assigned to a different sample application record. Unmatched uploaded filenames default to the currently selected application record and can be changed by the reviewer.
 - The prototype focuses on common label-verification checks and does not represent a final legal determination.
 - OCR quality depends on image clarity, lighting, angle, and browser/device performance.
 - Large batches are queued in the browser and OCR is processed label-by-label; production use would likely add background processing, queue persistence, and per-application data import.

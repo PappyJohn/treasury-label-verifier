@@ -145,7 +145,11 @@ export async function fetchApplicationRecords(): Promise<ApplicationRecord[]> {
   return sampleApplicationRecords;
 }
 
+export function matchRecordFromFile(file: File, records: ApplicationRecord[]) {
+  const fileName = file.name.toLowerCase();
+  return records.find((record) => record.labelHints.some((hint) => fileName.includes(hint.toLowerCase())));
+}
+
 export function matchRecordFromFiles(files: File[], records: ApplicationRecord[]) {
-  const fileNames = files.map((file) => file.name.toLowerCase()).join(" ");
-  return records.find((record) => record.labelHints.some((hint) => fileNames.includes(hint.toLowerCase())));
+  return files.map((file) => matchRecordFromFile(file, records)).find(Boolean);
 }

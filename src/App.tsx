@@ -30,7 +30,7 @@ import {
   VerificationSummary,
   verifyLabel
 } from "./verification";
-import { matchRecordFromFiles, sampleApplicationRecords } from "./applicationData";
+import { matchRecordFromFile, sampleApplicationRecords } from "./applicationData";
 
 type LabelInput = {
   id: string;
@@ -40,6 +40,7 @@ type LabelInput = {
   file?: File;
   previewUrl?: string;
   status: "ready" | "ocr" | "verified" | "error";
+  applicationRecordId?: string;
   ocrMs?: number;
   error?: string;
   summary?: VerificationSummary;
@@ -52,11 +53,14 @@ type OcrResult = {
 
 type ViewMode = "auto" | "light" | "dark";
 
-const emptyTextLabel = (): LabelInput => ({
+const defaultApplicationRecordId = sampleApplicationRecords[0].id;
+
+const emptyTextLabel = (applicationRecordId = defaultApplicationRecordId): LabelInput => ({
   id: crypto.randomUUID(),
   name: "Pasted label text",
   source: "text",
   text: "",
+  applicationRecordId,
   status: "ready"
 });
 
@@ -78,14 +82,15 @@ export function App() {
   const [activeId, setActiveId] = useState<string>(labels[0].id);
   const [isDragging, setIsDragging] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [activeRecordId, setActiveRecordId] = useState(sampleApplicationRecords[0].id);
   const [recordNotice, setRecordNotice] = useState("Loaded sample application record.");
   const [viewMode, setViewMode] = useState<ViewMode>(storedViewMode);
 
   const activeLabel = labels.find((label) => label.id === activeId) ?? labels[0];
+  const activeRecordId = activeLabel?.applicationRecordId ?? "manual";
   const activeRecord = sampleApplicationRecords.find((record) => record.id === activeRecordId);
+  const activeFields = activeRecord?.fields ?? fields;
   const aggregate = useMemo(() => aggregateResults(labels), [labels]);
-  const ttbGuidance = useMemo(() => getTtbGuidance(fields), [fields]);
+  const ttbGuidance = useMemo(() => getTtbGuidance(activeFields), [activeFields]);
   const queuePageCount = Math.max(1, Math.ceil(labels.length / queuePageSize));
   const [queuePage, setQueuePage] = useState(0);
   const safeQueuePage = Math.min(queuePage, queuePageCount - 1);
@@ -114,8 +119,8 @@ export function App() {
   }, [viewMode]);
 
   const updateField = <K extends keyof ApplicationFields>(key: K, value: ApplicationFields[K]) => {
-    setFields((current) => ({ ...current, [key]: value }));
-    setActiveRecordId("manual");
+    setFields({ ...activeFields, [key]: value });
+    updateLabel(activeLabel.id, { applicationRecordId: undefined, summary: undefined, error: undefined, status: "ready" });
     setRecordNotice("Manual field edits are being used for this review.");
   };
 
@@ -131,30 +136,43 @@ export function App() {
     const imageFiles = Array.from(files).filter((file) => file.type.startsWith("image/"));
     if (!imageFiles.length) return;
 
-    const nextLabels: LabelInput[] = imageFiles.map((file) => ({
-      id: crypto.randomUUID(),
-      name: file.name,
-      source: "image",
-      text: "",
-      previewUrl: URL.createObjectURL(file),
-      status: "ready",
-      file
-    }));
+    const currentRecordId = activeRecord?.id ?? defaultApplicationRecordId;
+    let matchedCount = 0;
+
+    const nextLabels: LabelInput[] = imageFiles.map((file) => {
+      const matchedRecord = matchRecordFromFile(file, sampleApplicationRecords);
+      if (matchedRecord) matchedCount += 1;
+
+      return {
+        id: crypto.randomUUID(),
+        name: file.name,
+        source: "image",
+        text: "",
+        previewUrl: URL.createObjectURL(file),
+        status: "ready",
+        applicationRecordId: matchedRecord?.id ?? currentRecordId,
+        file
+      };
+    });
 
     const filtered = labels.length === 1 && labels[0].source === "text" && !labels[0].text ? [] : labels;
     setLabels([...filtered, ...nextLabels]);
     setQueuePage(Math.floor(filtered.length / queuePageSize));
     setActiveId(nextLabels[0].id);
 
-    const matchedRecord = matchRecordFromFiles(imageFiles, sampleApplicationRecords);
-    if (matchedRecord) {
-      loadApplicationRecord(matchedRecord, `Matched uploaded label filename to ${matchedRecord.id}.`);
-    }
+    const firstRecord = sampleApplicationRecords.find((record) => record.id === nextLabels[0].applicationRecordId);
+    if (firstRecord) setFields(firstRecord.fields);
+
+    setRecordNotice(
+      matchedCount > 0
+        ? `Matched ${matchedCount} of ${imageFiles.length} uploaded label filename(s) to application records.`
+        : `Assigned uploaded labels to ${firstRecord?.id ?? "the current application record"}.`
+    );
   };
 
   const loadApplicationRecord = (record: ApplicationRecord, notice = `Loaded ${record.id} from the prototype application lookup.`) => {
     setFields(record.fields);
-    setActiveRecordId(record.id);
+    updateLabel(activeLabel.id, { applicationRecordId: record.id, summary: undefined, error: undefined, status: "ready" });
     setRecordNotice(notice);
   };
 
@@ -243,10 +261,12 @@ export function App() {
             summary: undefined
           });
         } else {
+          const recordForLabel = getRecordForLabel(label);
+          const fieldsForLabel = recordForLabel?.fields ?? fields;
           updates.set(label.id, {
             ...(updates.get(label.id) ?? {}),
             status: "verified",
-            summary: verifyLabel(text, fields),
+            summary: verifyLabel(text, fieldsForLabel),
             error: undefined
           });
         }
@@ -270,11 +290,30 @@ export function App() {
       name: `${record.id} sample label`,
       source: "text",
       text: record.sampleLabelText,
+      applicationRecordId: record.id,
       status: "ready"
     };
-    loadApplicationRecord(record, `Loaded ${record.id} sample label from the prototype application lookup.`);
+    setFields(record.fields);
+    setRecordNotice(`Loaded ${record.id} sample label from the prototype application lookup.`);
     setLabels([sample]);
     setActiveId(sample.id);
+    setQueuePage(0);
+  };
+
+  const loadBatchSample = () => {
+    const batchLabels: LabelInput[] = sampleApplicationRecords.map((record) => ({
+      id: crypto.randomUUID(),
+      name: `${record.id} sample label`,
+      source: "text",
+      text: record.sampleLabelText,
+      applicationRecordId: record.id,
+      status: "ready"
+    }));
+
+    setFields(sampleApplicationRecords[0].fields);
+    setRecordNotice(`Loaded ${batchLabels.length} sample labels across ${sampleApplicationRecords.length} application records.`);
+    setLabels(batchLabels);
+    setActiveId(batchLabels[0].id);
     setQueuePage(0);
   };
 
@@ -283,8 +322,8 @@ export function App() {
     setLabels([fresh]);
     setActiveId(fresh.id);
     setQueuePage(0);
-    setActiveRecordId("manual");
-    setRecordNotice("Manual field entry is ready.");
+    setFields(sampleApplicationRecords[0].fields);
+    setRecordNotice("Ready with the first sample application record.");
   };
 
   return (
@@ -300,6 +339,10 @@ export function App() {
             <button className="ghost-button" type="button" onClick={loadSample}>
               <ClipboardCheck size={18} />
               Load sample
+            </button>
+            <button className="ghost-button" type="button" onClick={loadBatchSample}>
+              <ClipboardCheck size={18} />
+              Load batch
             </button>
             <button className="ghost-button" type="button" onClick={reset}>
               Clear
@@ -325,9 +368,10 @@ export function App() {
               <ShieldCheck size={18} />
               <h2>Application Fields</h2>
             </div>
+            <p className="panel-note">Confirm the application for the selected label. Batch labels can use different applications.</p>
             <section className="lookup-box" aria-label="Application record source">
               <div>
-                <span>Application source</span>
+                <span>Application for selected label</span>
                 <strong>{activeRecord ? activeRecord.id : "Manual entry"}</strong>
               </div>
               <select
@@ -336,7 +380,8 @@ export function App() {
                   const record = sampleApplicationRecords.find((item) => item.id === event.target.value);
                   if (record) loadApplicationRecord(record);
                   else {
-                    setActiveRecordId("manual");
+                    setFields(activeFields);
+                    updateLabel(activeLabel.id, { applicationRecordId: undefined, summary: undefined, error: undefined, status: "ready" });
                     setRecordNotice("Manual field entry is being used for this review.");
                   }
                 }}
@@ -360,7 +405,7 @@ export function App() {
             <label className="field-block">
               <span>Beverage type</span>
               <select
-                value={fields.beverageType}
+                value={activeFields.beverageType}
                 onChange={(event) => updateField("beverageType", event.target.value as BeverageType)}
               >
                 <option value="distilledSpirits">Distilled spirits</option>
@@ -370,29 +415,29 @@ export function App() {
             </label>
             <label className="checkbox-row">
               <input
-                checked={fields.imported}
+                checked={activeFields.imported}
                 type="checkbox"
                 onChange={(event) => updateField("imported", event.target.checked)}
               />
               Imported product
             </label>
-            <FieldInput label="Brand name" value={fields.brandName} onChange={(value) => updateField("brandName", value)} />
-            <FieldInput label="Fanciful name" value={fields.fancifulName ?? ""} onChange={(value) => updateField("fancifulName", value)} />
-            <FieldInput label="Class/type" value={fields.classType} onChange={(value) => updateField("classType", value)} />
-            {fields.beverageType === "wine" && (
+            <FieldInput label="Brand name" value={activeFields.brandName} onChange={(value) => updateField("brandName", value)} />
+            <FieldInput label="Fanciful name" value={activeFields.fancifulName ?? ""} onChange={(value) => updateField("fancifulName", value)} />
+            <FieldInput label="Class/type" value={activeFields.classType} onChange={(value) => updateField("classType", value)} />
+            {activeFields.beverageType === "wine" && (
               <>
-                <FieldInput label="Grape varietal(s)" value={fields.grapeVarietals ?? ""} onChange={(value) => updateField("grapeVarietals", value)} />
-                <FieldInput label="Wine appellation" value={fields.wineAppellation ?? ""} onChange={(value) => updateField("wineAppellation", value)} />
+                <FieldInput label="Grape varietal(s)" value={activeFields.grapeVarietals ?? ""} onChange={(value) => updateField("grapeVarietals", value)} />
+                <FieldInput label="Wine appellation" value={activeFields.wineAppellation ?? ""} onChange={(value) => updateField("wineAppellation", value)} />
               </>
             )}
-            <FieldInput label="Alcohol content" value={fields.alcoholContent} onChange={(value) => updateField("alcoholContent", value)} />
-            <FieldInput label="Net contents" value={fields.netContents} onChange={(value) => updateField("netContents", value)} />
-            <FieldInput label="Bottler/producer" value={fields.bottlerName} onChange={(value) => updateField("bottlerName", value)} />
-            <FieldInput label="Country of origin" value={fields.countryOfOrigin} onChange={(value) => updateField("countryOfOrigin", value)} />
+            <FieldInput label="Alcohol content" value={activeFields.alcoholContent} onChange={(value) => updateField("alcoholContent", value)} />
+            <FieldInput label="Net contents" value={activeFields.netContents} onChange={(value) => updateField("netContents", value)} />
+            <FieldInput label="Bottler/producer" value={activeFields.bottlerName} onChange={(value) => updateField("bottlerName", value)} />
+            <FieldInput label="Country of origin" value={activeFields.countryOfOrigin} onChange={(value) => updateField("countryOfOrigin", value)} />
             <label className="field-block">
               <span>Government warning</span>
               <textarea
-                value={fields.warningText}
+                value={activeFields.warningText}
                 onChange={(event) => updateField("warningText", event.target.value)}
                 rows={6}
               />
@@ -439,7 +484,10 @@ export function App() {
                   onClick={() => setActiveId(label.id)}
                 >
                   <StatusIcon status={label.summary?.status ?? (label.status === "error" ? "fail" : "review")} working={label.status === "ocr"} />
-                  <span>{label.name}</span>
+                  <span className="label-copy">
+                    <strong>{label.name}</strong>
+                    <small>{labelApplicationName(label)}</small>
+                  </span>
                   <small className={`status-pill ${label.summary?.status ?? label.status}`}>{labelStatus(label)}</small>
                 </button>
               ))}
@@ -688,6 +736,15 @@ function statusText(status: CheckStatus) {
   if (status === "pass") return "Ready to approve";
   if (status === "review") return "Needs agent review";
   return "Issues found";
+}
+
+function getRecordForLabel(label: LabelInput) {
+  return sampleApplicationRecords.find((record) => record.id === label.applicationRecordId);
+}
+
+function labelApplicationName(label: LabelInput) {
+  const record = getRecordForLabel(label);
+  return record ? `${record.id} - ${record.applicant}` : "Manual application fields";
 }
 
 function labelStatus(label: LabelInput) {
