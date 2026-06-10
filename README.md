@@ -4,7 +4,7 @@ AI-assisted prototype for reviewing alcohol beverage label text against expected
 
 ## Live Prototype
 
-Deployment URL: _pending public deployment_
+Deployment URL: https://treasury-label-verifier.vercel.app/
 
 ## What It Does
 
