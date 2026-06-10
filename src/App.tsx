@@ -54,7 +54,7 @@ type ViewMode = "auto" | "light" | "dark";
 
 const emptyTextLabel = (): LabelInput => ({
   id: crypto.randomUUID(),
-  name: "Manual label text",
+  name: "Pasted label text",
   source: "text",
   text: "",
   status: "ready"
@@ -408,6 +408,7 @@ export function App() {
               <FileImage size={18} />
               <h2>Label Evidence</h2>
             </div>
+            <p className="panel-note">Use either a label image or pasted label text. Both are not required.</p>
             <div
               className={`drop-zone ${isDragging ? "is-dragging" : ""}`}
               onDragOver={(event) => {
@@ -422,9 +423,9 @@ export function App() {
               }}
             >
               <Upload size={22} />
-              <span>Drop label images</span>
+              <span>Drop label image files</span>
               <label className="file-button">
-                Choose files
+                Choose image files
                 <input multiple accept="image/*" type="file" onChange={(event: ChangeEvent<HTMLInputElement>) => event.target.files && addFiles(event.target.files)} />
               </label>
             </div>
@@ -490,7 +491,7 @@ export function App() {
                   value={activeLabel.text}
                   onChange={(event) => updateActiveText(event.target.value)}
                   rows={12}
-                  placeholder="Paste OCR text or label copy here."
+                  placeholder="Paste label text here if no image is uploaded."
                 />
               </div>
             )}

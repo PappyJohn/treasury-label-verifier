@@ -8,7 +8,7 @@ Deployment URL: https://treasury-label-verifier.vercel.app/
 
 ## What It Does
 
-- Accepts pasted label text or uploaded label images.
+- Accepts either pasted label text or uploaded label images; both are not required.
 - Runs client-side OCR on image uploads using bundled Tesseract.js assets served from this app.
 - Supports large batch image upload with a paginated review queue designed to stay usable for hundreds or thousands of labels.
 - Simulates secure internal application lookup with sample records, so expected fields can be loaded without manual data entry.

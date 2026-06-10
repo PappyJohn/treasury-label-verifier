@@ -273,6 +273,14 @@ h2 {
   color: #1c362f;
 }
 
+.panel-note {
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
 .step-badge {
   min-width: 62px;
   height: 30px;
