@@ -83,6 +83,7 @@ This submission is intentionally scoped as a standalone proof of concept, not a 
 - Does not store uploaded labels, extracted OCR text, application records, or review decisions after the browser session.
 - Does not require API keys, database credentials, remote model access, or sensitive production data for the demo.
 - Keeps the agent in the approval loop by presenting decision-support results rather than issuing final compliance determinations.
+- Adds deployment security headers through `vercel.json`, including Content Security Policy, no-referrer policy, MIME sniffing protection, permissions restrictions, and same-origin cross-origin policies.
 
 ## Future Production Requirements
 

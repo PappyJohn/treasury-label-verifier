@@ -175,6 +175,8 @@ function fuzzyField(
 ): CheckResult | null {
   if (!expected.trim()) return null;
 
+  // Tolerant matching handles harmless review cases like case, punctuation, or
+  // apostrophe differences while still surfacing uncertain OCR text for review.
   const normalizedExpected = normalize(expected);
   const normalizedText = normalize(rawText);
   const windows = slidingWindows(normalizedText, normalizedExpected.split(" ").length);
@@ -260,6 +262,8 @@ function warningCheck(expected: string, rawText: string): CheckResult {
   const expectedWarning = expected.trim() || standardGovernmentWarning;
   const normalizedExpected = normalize(expectedWarning);
   const normalizedText = normalize(rawText);
+  // The all-caps warning header is a hard requirement. Visual checks such as
+  // boldness, contrast, and type size remain manual in this text-only verifier.
   const headerPresent = /GOVERNMENT\s+WARNING\s*:/m.test(rawText);
   const headerLoose = normalizedText.includes("government warning");
 

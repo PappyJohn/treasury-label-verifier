@@ -139,6 +139,8 @@ export function App() {
     const currentRecordId = activeRecord?.id ?? defaultApplicationRecordId;
     let matchedCount = 0;
 
+    // In a production queue this assignment would come from secure submission
+    // metadata. The prototype uses filename hints to show batch app matching.
     const nextLabels: LabelInput[] = imageFiles.map((file) => {
       const matchedRecord = matchRecordFromFile(file, sampleApplicationRecords);
       if (matchedRecord) matchedCount += 1;
@@ -183,6 +185,8 @@ export function App() {
     const started = performance.now();
     const baseUrl = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
     const assetUrl = (path: string) => `${baseUrl}${path.replace(/^\//, "")}`;
+    // OCR assets are bundled and loaded from this origin, avoiding blocked
+    // external ML endpoints and keeping label images inside the browser.
     const worker = await createWorker("eng", 1, {
       workerPath: assetUrl("tesseract/worker.min.js"),
       corePath: assetUrl("tesseract/core"),
@@ -231,6 +235,8 @@ export function App() {
     const updates = new Map<string, Partial<LabelInput>>();
 
     try {
+      // Each queued label is checked against its own assigned application.
+      // This keeps importer batches from accidentally sharing one field set.
       for (const label of labels) {
         let text = label.text;
 
